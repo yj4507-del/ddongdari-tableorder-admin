@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>사장님 주문 확인 - 똥다리불닭발 호호얼큰이</title>
+  <style>
+    :root { --main-red: #E63946; --soft-red: #FFEAEA; --text-dark: #2B2D42; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
+    body { background: #FFF8F8; color: var(--text-dark); padding-bottom: 48px; }
+    header {
+      background: var(--main-red); color: white; padding: 16px; text-align: center;
+      font-size: 19px; font-weight: bold; box-shadow: 0 4px 10px rgba(230,57,70,0.2);
+    }
+    .status-bar {
+      max-width: 600px; margin: 12px auto 0; padding: 10px 14px;
+      background: white; border-radius: 12px; border: 1.5px solid var(--soft-red);
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px;
+    }
+    .btn-group { display: flex; gap: 6px; }
+    .sound-btn {
+      background: #2B2D42; color: white; border: none; border-radius: 8px;
+      padding: 6px 10px; font-size: 12px; font-weight: bold; cursor: pointer; white-space: nowrap;
+    }
+    .sound-btn.on { background: #2A9D8F; }
+    .test-btn {
+      background: var(--main-red); color: white; border: none; border-radius: 8px;
+      padding: 6px 10px; font-size: 12px; font-weight: bold; cursor: pointer; white-space: nowrap;
+    }
+    .container { max-width: 600px; margin: 14px auto; padding: 0 14px; }
+    .notice {
+      background: white; border: 1.5px dashed #e0b4b4; border-radius: 14px;
+      padding: 20px; text-align: center; color: #666; line-height: 1.6;
+    }
+    .order-card {
+      background: white; border: 2px solid var(--soft-red); border-radius: 16px;
+      padding: 16px; margin-bottom: 14px; box-shadow: 0 3px 8px rgba(0,0,0,0.04);
+    }
+    .order-card.done { opacity: 0.6; border-color: #ddd; }
+    .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .table-tag {
+      background: var(--main-red); color: white; padding: 5px 12px;
+      border-radius: 12px; font-weight: bold; font-size: 15px;
+    }
+    .status-tag { font-size: 13px; font-weight: bold; color: var(--main-red); }
+    .order-items { list-style: none; padding: 8px 0; border-top: 1px dashed #eee; border-bottom: 1px dashed #eee; }
+    .order-items li { font-size: 15px; margin: 5px 0; display: flex; justify-content: space-between; }
+    .memo-box { background: var(--soft-red); color: #b51f2b; padding: 8px 10px; border-radius: 10px; font-size: 13px; margin-top: 8px; }
+    .btn-row { display: flex; gap: 8px; margin-top: 12px; }
+    .btn-row button {
+      flex: 1; padding: 10px; border-radius: 12px; border: none; font-weight: bold; font-size: 14px; cursor: pointer;
+    }
+    .btn-cook { background: #FFD166; color: #333; }
+    .btn-done { background: var(--main-red); color: white; }
+    .btn-del { background: #eee; color: #666; flex: 0.4; }
+  </style>
+</head>
+<body>
+
+<header>📋 사장님 주문 확인판 (실시간)</header>
+
+<div class="status-bar">
+  <span id="connStatus">DB 연결 확인 중...</span>
+  <div class="btn-group">
+    <button class="sound-btn" id="soundToggleBtn" type="button">🔕 소리 알림 켜기</button>
+    <button class="test-btn" id="testOrderBtn" type="button">테스트 주문</button>
+  </div>
+</div>
+
+<div class="container" id="ordersContainer">
+  <div class="notice">주문을 불러오는 중입니다...</div>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getDatabase, ref, onValue, update, remove, push } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+  // 👇 여기에 아까 성공하신 firebaseConfig 값을 그대로 붙여넣으세요!
+  const firebaseConfig = {
+    apiKey: "AIzaSyD0_gl5teV3qd4oBt7coouTEvBQsXtXNiY",
+    authDomain: "tableorder-3b817.firebaseapp.com",
+    databaseURL: "https://tableorder-3b817-default-rtdb.firebaseio.com",
+    projectId: "tableorder-3b817",
+    storageBucket: "tableorder-3b817.firebasestorage.app",
+    messagingSenderId: "997170651371",
+    appId: "1:997170651371:web:402990c8f7deda19219eae",
+    measurementId: "G-L00Q8Z7QXL"
+  };
+
+  const connStatus = document.getElementById("connStatus");
+  const container = document.getElementById("ordersContainer");
+  const soundToggleBtn = document.getElementById("soundToggleBtn");
+
+  let soundEnabled = false;
+  let isFirstLoad = true;
+  let knownOrderKeys = new Set();
+
+  // 한국어 음성 안내 함수
+  function speakOrderAlert(tableLabel) {
+    if (!soundEnabled || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel(); // 이전 음성 겹침 방지
+    const msg = new SpeechSynthesisUtterance(`${tableLabel} 주문이 들어왔습니다.`);
+    msg.lang = "ko-KR";
+    msg.rate = 1.0;  // 말하기 속도
+    msg.pitch = 1.05; // 톤
+    window.speechSynthesis.speak(msg);
+  }
+
+  // 소리 알림 켜기/끄기 버튼
+  soundToggleBtn.addEventListener("click", () => {
+    soundEnabled = !soundEnabled;
+    if (soundEnabled) {
+      soundToggleBtn.textContent = "🔔 소리 알림 켜짐";
+      soundToggleBtn.classList.add("on");
+      speakOrderAlert("알림이 켜졌습니다. 테스트");
+    } else {
+      soundToggleBtn.textContent = "🔕 소리 알림 켜기";
+      soundToggleBtn.classList.remove("on");
+    }
+  });
+
+  function showNotice(msg) {
+    container.innerHTML = `<div class="notice">${msg}</div>`;
+  }
+
+  try {
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const ordersRef = ref(db, "orders");
+
+    onValue(ordersRef, (snapshot) => {
+      connStatus.textContent = "✅ 실시간 연결됨";
+      const data = snapshot.val();
+
+      if (!data) {
+        knownOrderKeys.clear();
+        isFirstLoad = false;
+        showNotice("아직 접수된 주문이 없습니다.<br>위 <strong>소리 알림 켜기</strong> 후 <strong>테스트 주문</strong>을 눌러보세요!");
+        return;
+      }
+
+      const entries = Object.entries(data);
+
+      // 처음 열 때 기존 주문에 소리가 한꺼번에 울리지 않도록 방지
+      if (!isFirstLoad) {
+        for (const [key, order] of entries) {
+          if (!knownOrderKeys.has(key)) {
+            const label = order.table === "포장" ? "포장" : `${order.table || ""}번 테이블`;
+            speakOrderAlert(label);
+            break; // 동시에 여러 건이 들어와도 한 번만 안내
+          }
+        }
+      }
+
+      knownOrderKeys = new Set(entries.map(([k]) => k));
+      isFirstLoad = false;
+
+      const orders = entries.sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0));
+      container.innerHTML = orders.map(([key, order]) => {
+        const time = order.createdAt
+          ? new Date(order.createdAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })
+          : "--:--";
+        const items = Array.isArray(order.items) ? order.items : [];
+        const itemsHtml = items.map(i => `<li><span>${i.name}</span><span>${i.qty}개</span></li>`).join("");
+        const total = Number(order.total || 0).toLocaleString();
+        return `
+          <div class="order-card ${order.status === "완료" ? "done" : ""}">
+            <div class="card-top">
+              <span class="table-tag">${order.table === "포장" ? "포장 주문" : (order.table || "?") + "번 테이블"}</span>
+              <span class="status-tag">${time} · ${order.status || "대기"}</span>
+            </div>
+            <ul class="order-items">${itemsHtml || "<li>메뉴 정보 없음</li>"}</ul>
+            ${order.memo ? `<div class="memo-box">💬 요청: ${order.memo}</div>` : ""}
+            <div style="text-align:right; font-weight:bold; margin-top:8px;">합계: ${total}원</div>
+            <div class="btn-row">
+              <button class="btn-cook" type="button" onclick="setStatus('${key}', '조리중')">🔥 조리중</button>
+              <button class="btn-done" type="button" onclick="setStatus('${key}', '완료')">✅ 완료</button>
+              <button class="btn-del" type="button" onclick="deleteOrder('${key}')">삭제</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }, (err) => {
+      connStatus.textContent = "❌ 읽기 권한/연결 오류";
+      showNotice(`데이터를 읽지 못했습니다.<br><code>${err.message}</code>`);
+    });
+
+    window.setStatus = (key, status) => update(ref(db, `orders/${key}`), { status });
+    window.deleteOrder = (key) => {
+      if (confirm("이 주문을 삭제할까요?")) remove(ref(db, `orders/${key}`));
+    };
+
+    document.getElementById("testOrderBtn").addEventListener("click", async () => {
+      try {
+        await push(ordersRef, {
+          table: "1",
+          items: [{ name: "무뼈세트2 (2인)", qty: 1 }],
+          total: 27000,
+          memo: "테스트 주문",
+          status: "대기",
+          createdAt: Date.now()
+        });
+      } catch (e) {
+        alert("테스트 주문 저장 실패: " + e.message);
+      }
+    });
+  } catch (e) {
+    connStatus.textContent = "❌ 초기화 오류";
+    showNotice(`Firebase 초기화 실패:<br><code>${e.message}</code>`);
+  }
+</script>
+</body>
+</html>
