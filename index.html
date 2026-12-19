@@ -20,12 +20,12 @@
     .btn-group { display: flex; gap: 6px; }
     .sound-btn {
       background: #2B2D42; color: white; border: none; border-radius: 8px;
-      padding: 6px 10px; font-size: 12px; font-weight: bold; cursor: pointer; white-space: nowrap;
+      padding: 8px 12px; font-size: 12px; font-weight: bold; cursor: pointer; white-space: nowrap;
     }
     .sound-btn.on { background: #2A9D8F; }
     .test-btn {
       background: var(--main-red); color: white; border: none; border-radius: 8px;
-      padding: 6px 10px; font-size: 12px; font-weight: bold; cursor: pointer; white-space: nowrap;
+      padding: 8px 12px; font-size: 12px; font-weight: bold; cursor: pointer; white-space: nowrap;
     }
     .container { max-width: 600px; margin: 14px auto; padding: 0 14px; }
     .notice {
@@ -75,7 +75,6 @@
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import { getDatabase, ref, onValue, update, remove, push } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-  // 👇 여기에 아까 성공하신 firebaseConfig 값을 그대로 붙여넣으세요!
   const firebaseConfig = {
     apiKey: "AIzaSyD0_gl5teV3qd4oBt7coouTEvBQsXtXNiY",
     authDomain: "tableorder-3b817.firebaseapp.com",
@@ -94,25 +93,74 @@
   let soundEnabled = false;
   let isFirstLoad = true;
   let knownOrderKeys = new Set();
+  let audioCtx = null;
 
-  // 한국어 음성 안내 함수
-  function speakOrderAlert(tableLabel) {
-    if (!soundEnabled || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel(); // 이전 음성 겹침 방지
-    const msg = new SpeechSynthesisUtterance(`${tableLabel} 주문이 들어왔습니다.`);
-    msg.lang = "ko-KR";
-    msg.rate = 1.0;  // 말하기 속도
-    msg.pitch = 1.05; // 톤
-    window.speechSynthesis.speak(msg);
+  // 1) "띵동~" 벨소리 만들기 (모바일에서도 잘 들림)
+  function playDingDong() {
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+      if (!audioCtx) audioCtx = new AudioContextClass();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+
+      const now = audioCtx.currentTime;
+
+      // 첫 번째 음 "띵" (높은 미)
+      const osc1 = audioCtx.createOscillator();
+      const gain1 = audioCtx.createGain();
+      osc1.type = "sine";
+      osc1.frequency.setValueAtTime(659.25, now);
+      gain1.gain.setValueAtTime(0.4, now);
+      gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+      osc1.connect(gain1);
+      gain1.connect(audioCtx.destination);
+      osc1.start(now);
+      osc1.stop(now + 0.45);
+
+      // 두 번째 음 "동" (도)
+      const osc2 = audioCtx.createOscillator();
+      const gain2 = audioCtx.createGain();
+      osc2.type = "sine";
+      osc2.frequency.setValueAtTime(523.25, now + 0.35);
+      gain2.gain.setValueAtTime(0.4, now + 0.35);
+      gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.9);
+      osc2.connect(gain2);
+      gain2.connect(audioCtx.destination);
+      osc2.start(now + 0.35);
+      osc2.stop(now + 0.9);
+    } catch (e) {
+      console.log("띵동 재생 오류:", e);
+    }
   }
 
-  // 소리 알림 켜기/끄기 버튼
+  // 2) "띵동~" + 한국어 음성 안내 함수
+  function playOrderAlert(tableLabel, customText) {
+    if (!soundEnabled) return;
+
+    // 띵동 소리 먼저 울리기
+    playDingDong();
+
+    // 0.7초 뒤에 음성 읽기 (모바일에서 cancel() 때문에 씹히는 현상 방지)
+    if ("speechSynthesis" in window) {
+      setTimeout(() => {
+        const text = customText || `${tableLabel} 주문이 들어왔습니다.`;
+        const msg = new SpeechSynthesisUtterance(text);
+        msg.lang = "ko-KR";
+        msg.rate = 1.0;
+        msg.pitch = 1.05;
+        msg.volume = 1.0;
+        window.speechSynthesis.speak(msg);
+      }, 700);
+    }
+  }
+
+  // 소리 알림 켜기/끄기 버튼 (이 버튼을 한 번 눌러야 핸드폰 오디오 잠금이 풀림!)
   soundToggleBtn.addEventListener("click", () => {
     soundEnabled = !soundEnabled;
     if (soundEnabled) {
       soundToggleBtn.textContent = "🔔 소리 알림 켜짐";
       soundToggleBtn.classList.add("on");
-      speakOrderAlert("알림이 켜졌습니다. 테스트");
+      playOrderAlert("", "소리 알림이 켜졌습니다.");
     } else {
       soundToggleBtn.textContent = "🔕 소리 알림 켜기";
       soundToggleBtn.classList.remove("on");
@@ -141,13 +189,12 @@
 
       const entries = Object.entries(data);
 
-      // 처음 열 때 기존 주문에 소리가 한꺼번에 울리지 않도록 방지
       if (!isFirstLoad) {
         for (const [key, order] of entries) {
           if (!knownOrderKeys.has(key)) {
             const label = order.table === "포장" ? "포장" : `${order.table || ""}번 테이블`;
-            speakOrderAlert(label);
-            break; // 동시에 여러 건이 들어와도 한 번만 안내
+            playOrderAlert(label);
+            break;
           }
         }
       }
