@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>사장님 주문 확인 v3 - 똥다리불닭발 호호얼큰이</title>
+  <title>사장님 주문 확인  - 똥다리불닭발 호호얼큰이</title>
   <style>
-    :root { --main-red: #E63946; --soft-red: #FFEAEA; --text-dark: #2B2D42; }
+    :root { --main-red: #B93628; --soft-red: #F2D15B; --text-dark: #2B2D42; }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
-    body { background: #FFF8F8; color: var(--text-dark); padding-bottom: 48px; }
+    body { background: #FFF6E5; color: var(--text-dark); padding-bottom: 48px; }
     header {
       background: var(--main-red); color: white; padding: 16px; text-align: center;
       font-size: 19px; font-weight: bold; box-shadow: 0 4px 10px rgba(230,57,70,0.2);
@@ -23,10 +23,6 @@
       padding: 8px 12px; font-size: 12px; font-weight: bold; cursor: pointer; white-space: nowrap;
     }
     .sound-btn.on { background: #2A9D8F; }
-    .bell-btn {
-      background: #F4A261; color: white; border: none; border-radius: 8px;
-      padding: 8px 10px; font-size: 12px; font-weight: bold; cursor: pointer; white-space: nowrap;
-    }
     .test-btn {
       background: var(--main-red); color: white; border: none; border-radius: 8px;
       padding: 8px 12px; font-size: 12px; font-weight: bold; cursor: pointer; white-space: nowrap;
@@ -57,18 +53,17 @@
     .btn-cook { background: #FFD166; color: #333; }
     .btn-done { background: var(--main-red); color: white; }
     .btn-del { background: #eee; color: #666; flex: 0.4; }
-    #debugMsg { max-width: 600px; margin: 8px auto 0; padding: 0 14px; font-size: 12px; color: #888; text-align: center; }
+    #debugMsg { max-width: 600px; margin: 8px auto 0; padding: 0 14px; font-size: 12px; color: #666; text-align: center; }
   </style>
 </head>
 <body>
 
-<header>📋 사장님 주문 확인판 (v3)</header>
+<header> 똥다리 📋 주문 확인판 </header>
 
 <div class="status-bar">
   <span id="connStatus">DB 연결 확인 중...</span>
   <div class="btn-group">
     <button class="sound-btn" id="soundToggleBtn" type="button">🔕 소리 알림 켜기</button>
-    <button class="bell-btn" id="bellTestBtn" type="button">🔔 벨 테스트</button>
     <button class="test-btn" id="testOrderBtn" type="button">테스트 주문</button>
   </div>
 </div>
@@ -77,6 +72,9 @@
 <div class="container" id="ordersContainer">
   <div class="notice">주문을 불러오는 중입니다...</div>
 </div>
+
+<!-- 실제 음성 파일 (GitHub 같은 폴더에 order.mp3 업로드) -->
+<audio id="orderAudio" src="order.wav" preload="auto"></audio>
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -96,8 +94,8 @@
   const connStatus = document.getElementById("connStatus");
   const container = document.getElementById("ordersContainer");
   const soundToggleBtn = document.getElementById("soundToggleBtn");
-  const bellTestBtn = document.getElementById("bellTestBtn");
   const debugMsg = document.getElementById("debugMsg");
+  const orderAudio = document.getElementById("orderAudio");
 
   let soundEnabled = false;
   let isFirstLoad = true;
@@ -106,23 +104,27 @@
 
   function unlockAudio() {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) {
-      debugMsg.textContent = "오디오 미지원 브라우저";
-      return false;
+    if (AudioContextClass) {
+      if (!audioCtx) audioCtx = new AudioContextClass();
+      if (audioCtx.state === "suspended") audioCtx.resume();
     }
-    if (!audioCtx) audioCtx = new AudioContextClass();
-    if (audioCtx.state === "suspended") audioCtx.resume();
-    return true;
+    // mp3 오디오 잠금 해제 (무음으로 찰나 재생 후 정지)
+    orderAudio.volume = 1.0;
+    orderAudio.play().then(() => {
+      orderAudio.pause();
+      orderAudio.currentTime = 0;
+    }).catch(() => {});
   }
 
   function playDingDong() {
-    if (!unlockAudio()) return;
     try {
+      if (!audioCtx) return;
+      if (audioCtx.state === "suspended") audioCtx.resume();
       const now = audioCtx.currentTime;
       const playTone = (freq, start, duration) => {
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
-        osc.type = "triangle"; // 모바일 스피커에서 훨씬 잘 들리는 음색
+        osc.type = "triangle";
         osc.frequency.setValueAtTime(freq, start);
         gain.gain.setValueAtTime(0.6, start);
         gain.gain.exponentialRampToValueAtTime(0.01, start + duration);
@@ -131,48 +133,38 @@
         osc.start(start);
         osc.stop(start + duration);
       };
-      playTone(880, now, 0.35);        // 높은 라 (띵)
-      playTone(659.25, now + 0.3, 0.55); // 미 (동)
-      // 진동 지원 기기면 짧은 진동도 함께 울림
+      playTone(880, now, 0.3);
+      playTone(659.25, now + 0.25, 0.45);
       if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
-      debugMsg.textContent = "🔔 띵동 재생됨 (" + audioCtx.state + ")";
-    } catch (e) {
-      debugMsg.textContent = "벨 오류: " + e.message;
-    }
-  }
-
-  function speakText(text) {
-    if (!("speechSynthesis" in window)) return;
-    try {
-      const msg = new SpeechSynthesisUtterance(text);
-      msg.lang = "ko-KR";
-      msg.rate = 1.0;
-      msg.volume = 1.0;
-      window.speechSynthesis.speak(msg);
     } catch (e) {
       console.log(e);
     }
   }
 
-  // 소리 알림 켜기/끄기
+
+  function playOrderAlert() {
+    if (!soundEnabled) return;
+    if (navigator.vibrate) navigator.vibrate([150, 80, 150]);  // 진동은 유지
+    orderAudio.currentTime = 0;
+    orderAudio.play()
+      .then(() => { debugMsg.textContent = "🔔 주문 알림 재생됨"; })
+      .catch(e => { debugMsg.textContent = "⚠️ 음악 재생 오류 (order.wav 파일 확인): " + e.message; });
+  }
+
+
   soundToggleBtn.addEventListener("click", () => {
     soundEnabled = !soundEnabled;
     if (soundEnabled) {
+      unlockAudio();
       soundToggleBtn.textContent = "🔔 소리 알림 켜짐";
       soundToggleBtn.classList.add("on");
       playDingDong();
-      speakText("소리 알림이 켜졌습니다.");
+      debugMsg.textContent = "🔔 소리 알림 켜짐 (대기 중)";
     } else {
       soundToggleBtn.textContent = "🔕 소리 알림 켜기";
       soundToggleBtn.classList.remove("on");
       debugMsg.textContent = "알림 상태: 꺼짐";
     }
-  });
-
-  // 벨소리만 단독 테스트
-  bellTestBtn.addEventListener("click", () => {
-    playDingDong();
-    speakText("1번 테이블 주문이 들어왔습니다.");
   });
 
   function showNotice(msg) {
@@ -198,11 +190,9 @@
       const entries = Object.entries(data);
 
       if (!isFirstLoad && soundEnabled) {
-        for (const [key, order] of entries) {
+        for (const [key] of entries) {
           if (!knownOrderKeys.has(key)) {
-            const label = order.table === "포장" ? "포장" : `${order.table || ""}번 테이블`;
-            playDingDong();
-            speakText(`${label} 주문이 들어왔습니다.`);
+            playOrderAlert();
             break;
           }
         }
@@ -226,7 +216,7 @@
               <span class="status-tag">${time} · ${order.status || "대기"}</span>
             </div>
             <ul class="order-items">${itemsHtml || "<li>메뉴 정보 없음</li>"}</ul>
-            ${order.memo ? `<div class="memo-box">💬 요청: ${order.memo}</div>` : ""}
+            ${order.memo ? `<div class="memo-box">💬 ${order.memo}</div>` : ""}
             <div style="text-align:right; font-weight:bold; margin-top:8px;">합계: ${total}원</div>
             <div class="btn-row">
               <button class="btn-cook" type="button" onclick="setStatus('${key}', '조리중')">🔥 조리중</button>
