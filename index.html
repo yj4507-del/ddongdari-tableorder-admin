@@ -42,7 +42,7 @@
       background: var(--main-red); color: white; padding: 5px 12px;
       border-radius: 12px; font-weight: bold; font-size: 15px;
     }
-    .status-tag { font-size: 13px; font-weight: bold; color: var(--main-red); }
+    .status-tag { font-size: 12px; font-weight: bold; color: var(--main-red); white-space: nowrap; }
     .order-items { list-style: none; padding: 8px 0; border-top: 1px dashed #eee; border-bottom: 1px dashed #eee; }
     .order-items li { font-size: 15px; margin: 5px 0; display: flex; justify-content: space-between; }
     .memo-box { background: var(--soft-red); color: #b51f2b; padding: 8px 10px; border-radius: 10px; font-size: 13px; margin-top: 8px; }
@@ -141,7 +141,6 @@
     }
   }
 
-
   function playOrderAlert() {
     if (!soundEnabled) return;
     if (navigator.vibrate) navigator.vibrate([150, 80, 150]);  // 진동은 유지
@@ -150,7 +149,6 @@
       .then(() => { debugMsg.textContent = "🔔 주문 알림 재생됨"; })
       .catch(e => { debugMsg.textContent = "⚠️ 음악 재생 오류 (order.wav 파일 확인): " + e.message; });
   }
-
 
   soundToggleBtn.addEventListener("click", () => {
     soundEnabled = !soundEnabled;
@@ -203,9 +201,16 @@
 
       const orders = entries.sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0));
       container.innerHTML = orders.map(([key, order]) => {
-        const time = order.createdAt
-          ? new Date(order.createdAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })
-          : "--:--";
+        let time = "--:--";
+        if (order.createdAt) {
+          const d = new Date(order.createdAt);
+          const ymd = d.getFullYear()
+            + String(d.getMonth() + 1).padStart(2, "0")
+            + String(d.getDate()).padStart(2, "0");
+          const day = "일월화수목금토"[d.getDay()];
+          const clock = d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+          time = `${ymd} ${day} ${clock}`;
+        }
         const items = Array.isArray(order.items) ? order.items : [];
         const itemsHtml = items.map(i => `<li><span>${i.name}</span><span>${i.qty}개</span></li>`).join("");
         const total = Number(order.total || 0).toLocaleString();
@@ -240,7 +245,7 @@
       try {
         await push(ordersRef, {
           table: "1",
-          items: [{ name: "무뼈세트2 (2인)", qty: 1 }],
+          items: [{ name: "[막발 3인분] (막창+무뼈닭발) - 기본맛", qty: 1 }],
           total: 27000,
           memo: "테스트 주문",
           status: "대기",
